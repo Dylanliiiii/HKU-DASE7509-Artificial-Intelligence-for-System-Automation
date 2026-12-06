@@ -1,0 +1,122 @@
+"""Download the MNIST archive used by Keras and export PNG images + labels.csv.
+
+Install: conda install numpy pillow
+Run:     python prepare_mnist.py
+Preview: python prepare_mnist.py --limit 20 --output mnist_preview
+
+The NPZ archive is the official Keras redistribution, not the original IDX files.
+Dataset and hash source:
+https://github.com/keras-team/keras/blob/master/keras/src/datasets/mnist.py
+"""
+
+from pathlib import Path
+from urllib.request import urlopen
+import argparse
+import csv
+import hashlib
+import shutil
+
+import numpy as np
+from PIL import Image
+
+
+URL = "https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz"
+SHA256 = "731c5ac602752760c8e48fbffcf8c3b850d9dc2a2aedcf2cc48468fc17b673d1"
+BASE = Path(__file__).resolve().parent
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def get_archive(path):
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".npz.part")
+        print("Downloading the archive used by the official Keras loader...", flush=True)
+        print(URL, flush=True)
+        with urlopen(URL, timeout=120) as response, temporary.open("wb") as destination:
+            shutil.copyfileobj(response, destination)
+        if sha256(temporary) != SHA256:
+            raise ValueError("Download checksum mismatch. Please download again.")
+        temporary.replace(path)
+    if sha256(path) != SHA256:
+        raise ValueError("This archive does not match the checksum in the Keras source.")
+    print("SHA-256 verification passed.", flush=True)
+
+
+def export_split(images, labels, split, output, limit):
+    folder = output / split
+    image_folder = folder / "images"
+    image_folder.mkdir(parents=True)
+    count = len(images) if limit is None else min(limit, len(images))
+    with (folder / "labels.csv").open("w", newline="", encoding="utf-8-sig") as file:
+        writer = csv.writer(file)
+        writer.writerow(["filename", "label"])
+        for index in range(count):
+            filename = f"image_{index:05d}.png"
+            # uint8 (28, 28) arrays become grayscale PNGs, with unchanged pixels.
+            Image.fromarray(images[index]).save(image_folder / filename)
+            writer.writerow([filename, int(labels[index])])
+            if (index + 1) % 5000 == 0 or index + 1 == count:
+                print(f"{split}: {index + 1:,} / {count:,} images exported", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=BASE / "mnist.npz")
+    parser.add_argument("--output", type=Path, default=BASE / "mnist_readable")
+    parser.add_argument("--limit", type=int, default=None,
+                        help="Export only the first N images in EACH split; default: all.")
+    args = parser.parse_args()
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be a positive integer.")
+    output = args.output.resolve()
+    if output.exists():
+        raise FileExistsError(f"Output already exists: {output}\nUse --output with a new folder name.")
+
+    get_archive(args.input)
+    with np.load(args.input, allow_pickle=False) as archive:
+        x_train, y_train = archive["x_train"], archive["y_train"]
+        x_test, y_test = archive["x_test"], archive["y_test"]
+
+    expected = [(x_train, (60000, 28, 28)), (y_train, (60000,)),
+                (x_test, (10000, 28, 28)), (y_test, (10000,))]
+    for array, shape in expected:
+        if array.shape != shape or array.dtype != np.uint8:
+            raise ValueError("Unexpected MNIST array shape or data type.")
+    print("Training images:", x_train.shape, "Labels:", y_train.shape)
+    print("Test images:    ", x_test.shape, "Labels:", y_test.shape)
+    print("First training image label:", int(y_train[0]))
+
+    export_split(x_train, y_train, "train", output, args.limit)
+    export_split(x_test, y_test, "test", output, args.limit)
+
+    # These two extra files make the first image easy to inspect.
+    Image.fromarray(x_train[0]).resize(
+        (280, 280), Image.Resampling.NEAREST
+    ).save(output / "first_train_large.png")
+    np.savetxt(output / "first_train_pixels.csv", x_train[0], fmt="%d", delimiter=",")
+
+    (output / "DATA_SOURCE.txt").write_text(
+        "MNIST handwritten digit dataset\n"
+        "Copyright: Yann LeCun and Corinna Cortes, per Keras documentation.\n"
+        "License: https://creativecommons.org/licenses/by-sa/3.0/\n"
+        "Documentation: https://keras.io/api/datasets/mnist/\n"
+        "Loader: https://github.com/keras-team/keras/blob/master/keras/src/datasets/mnist.py\n"
+        f"Archive: {URL}\nSHA-256: {SHA256}\n"
+        "Export: original 28x28 grayscale pixels preserved as PNG.\n"
+        "first_train_large.png is enlarged only for viewing, not for model input.\n"
+        "The published MNIST test set and its labels are public.\n"
+        f"Export limit per split: {args.limit if args.limit is not None else 'all'}\n",
+        encoding="utf-8",
+    )
+    print("\nFinished. Open this folder:", output)
+
+
+if __name__ == "__main__":
+    main()

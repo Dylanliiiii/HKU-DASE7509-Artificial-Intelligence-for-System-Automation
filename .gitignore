@@ -1,0 +1,14 @@
+# Local environments and dependencies
+.venv/
+venv/
+node_modules/
+
+# System, editor, and interpreter caches
+.DS_Store
+__pycache__/
+*.py[cod]
+~$*
+
+# Temporary authoring and packaging files
+.work/
+.submission_build/
