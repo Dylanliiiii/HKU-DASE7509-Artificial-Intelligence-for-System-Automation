@@ -13,5 +13,6 @@ The course introduces artificial intelligence and machine learning methods for s
 | `Lecture Notes/` | Course schedule, lecture slides, lab notes, and Chinese translations |
 | `Homework/` | Programming assignment brief, code, and submitted work |
 | `Literature Review/` | Review requirements, papers, reports, presentations, and bilingual speaking notes |
+| `Final Exam/` | Official sample problems, revision notes, and practice materials |
 
 The literature review materials include early vision-language-action models for robotics. Personal translations and coursework are supplementary study materials.
